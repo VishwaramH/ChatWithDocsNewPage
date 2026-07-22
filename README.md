@@ -2,8 +2,6 @@
 
 A small, well-engineered RAG assistant: upload PDF/TXT/MD documents, ask questions, get answers grounded in what those documents actually say — with citations, and an honest "I don't know" when the docs don't cover it.
 
-Built for the assignment in `Assignment.md`. This README covers setup, architecture, the RAG/LLM decisions behind it, and what's explicitly out of scope.
-
 ---
 
 ## a. Quick setup
@@ -44,13 +42,21 @@ cp .env.example .env.local
 npm run dev
 ```
 
-**Running the backend tests:**
+**Running the tests:**
 
 ```bash
+# backend
 cd backend
 pip install -r requirements.txt
 pytest -v
+
+# frontend
+cd frontend
+npm install
+npm test
 ```
+
+**API docs:** FastAPI generates interactive Swagger UI at `/docs` (and a ReDoc view at `/redoc`) straight from the route definitions — every endpoint has a description, every response field is documented, and you can call `/documents` and `/chat` directly from the browser without curl. Worth opening once just to see the shape of the API before reading the code.
 
 ---
 
@@ -102,40 +108,48 @@ None of this is hard, it's just explicitly not needed for a single-user assignme
 ## d. RAG/LLM approach & decisions
 
 ### Chunking
+
 Sentence-aware, word-count-approximated chunking (`~800` words per chunk, `~120`-word overlap), implemented in `backend/app/services/chunking.py`. I avoided a hard character-count split because it cuts sentences mid-thought, which hurts both embedding quality and how coherent the cited excerpt reads to the user. I approximate tokens as whitespace-split words rather than pulling in a tokenizer — it's within ~30% of true token count, which is close enough for sizing chunks, and it avoids a dependency whose only job is estimating a number I don't need to be exact.
 
 **Trade-off I accepted:** no semantic/structural chunking (headers, tables, code blocks aren't treated specially). For the document types in scope (PDFs, text, markdown) plain sentence-aware chunking covers the common case; a docs-heavy or code-heavy corpus would benefit from format-aware splitting.
 
 ### Embedding model
+
 `sentence-transformers/all-MiniLM-L6-v2` — 384 dimensions, runs on CPU, no API key, no per-call cost, ~80MB. I considered OpenAI/Voyage embeddings (better retrieval quality on some benchmarks) but that adds a second paid API dependency for marginal gains at this scale, and the assignment explicitly named `sentence-transformers`. MiniLM is the standard "good enough, free, local" choice for a demo-scale corpus.
 
 **Trade-off I accepted:** MiniLM's retrieval quality is noticeably behind larger embedding models on nuanced/long-context queries. For a corpus of a few documents this doesn't show; it would start to matter with hundreds of documents and closely related content.
 
 ### Vector database
+
 Chroma, embedded/persistent (`PersistentClient`, no separate server process). Zero infra to stand up, persists to a Docker volume, and its Python API is direct enough that I didn't need an abstraction layer over it. I pass in my own embeddings (computed via MiniLM) rather than using Chroma's built-in embedding function — that keeps the embedding model swappable in exactly one file (`embeddings.py`) instead of being implicit inside the vector store config.
 
 **Trade-off I accepted:** embedded Chroma is single-process/single-writer — it does not horizontally scale, and concurrent writers across multiple backend replicas would corrupt or lock the store. Documented as the first thing to change in section (c).
 
 ### LLM for generation
+
 **Ollama, serving `llama3.1` (8B) locally — no API key, no per-call cost.** I initially built this against the Anthropic API (Claude Sonnet 5) and switched to Ollama specifically to remove the cost barrier to running and evaluating this project — a hard constraint worth being upfront about rather than working around. `llm.py` is a single ~40-line file that calls Ollama's local `/api/chat` endpoint over plain HTTP (via `httpx`, already a dependency) and returns the response text; `rag.py` only knows about `generate_answer(system_prompt, user_prompt) -> str`, so this was a same-day, contained swap that touched exactly one file plus config, not the retrieval or API layer.
 
 **Trade-off I accepted, explicitly:** an 8B open model answers noticeably less reliably than Claude on nuanced synthesis and consistent per-claim citation — it's more prone to summarizing loosely or dropping a citation format on longer contexts. For a demo corpus of a few documents with clear, factual content (the kind of thing in the assignment's scope), it's serviceable; it is not the choice I'd make if answer quality on ambiguous or adversarial questions mattered. Anthropic/OpenAI/Gemini all remain one-file swaps away — same interface, different HTTP call.
 
-**Why Ollama specifically over other free options:** it's the only option that's genuinely zero-cost *and* zero-API-key — Groq and Gemini's free tiers still require signup and a key, which is a smaller ask but not "none." Ollama also runs the exact same way locally and in Docker (I added it as a third `docker-compose` service), so there's no dev/prod parity gap from the swap.
+**Why Ollama specifically over other free options:** it's the only option that's genuinely zero-cost _and_ zero-API-key — Groq and Gemini's free tiers still require signup and a key, which is a smaller ask but not "none." Ollama also runs the exact same way locally and in Docker (I added it as a third `docker-compose` service), so there's no dev/prod parity gap from the swap.
 
 ### Orchestration framework
+
 None — a plain Python function (`rag.py`) that does: embed → retrieve → filter → build prompt → call LLM → assemble response. I considered LangChain/LlamaIndex. For a pipeline this linear (no branching, no agentic tool-use, no multi-step retrieval), a framework buys abstraction I don't need and a dependency surface I'd have to learn well enough to debug. I'd reach for one if the pipeline grew multi-step retrieval, query rewriting, or agentic behavior — none of which this assignment calls for.
 
 ### Prompt & context management
+
 - **System prompt** instructs the model to answer only from the provided context, cite the source document per claim, and say so plainly when the context is insufficient (`rag.py::SYSTEM_PROMPT`).
 - **Context assembly** labels each retrieved chunk with `[source: <filename>]` before concatenating, and caps total context length (`max_context_chars`, default 12,000 chars) so a pathological top-k result can't blow past the model's effective context or balloon cost.
 - No conversation memory across turns yet — each question is answered independently against retrieval. See "what I'd do differently."
 
 ### Guardrails
+
 The most important guardrail is structural, not prompt-based: if no retrieved chunk clears a minimum cosine-similarity floor (`RETRIEVAL_MIN_SCORE`, default `0.25`), the backend **never calls the LLM** and returns a fixed "I couldn't find anything relevant" response instead. This is deliberate — a prompt instruction ("say you don't know") is a request the model can still fail to honor; a code-level check that skips the LLM call entirely can't be talked out of it, and it also saves the API call. Secondary guardrails: capped context length, file-type allowlist on upload (`pdf`/`txt`/`md`), and a system prompt that requires per-claim citation.
 
 ### Quality & observability
-Each retrieved chunk's similarity score is returned to the frontend and shown to the user — the "show your work" of the guardrail, so a user (or a reviewer) can see *why* an answer was or wasn't grounded, not just trust it. Backend logs structured timing for each stage (embedding time, retrieval count/threshold pass rate, generation time) via Python's `logging` module — the seed for real dashboards in production, per section (c).
+
+Each retrieved chunk's similarity score is returned to the frontend and shown to the user — the "show your work" of the guardrail, so a user (or a reviewer) can see _why_ an answer was or wasn't grounded, not just trust it. Backend logs structured timing for each stage (embedding time, retrieval count/threshold pass rate, generation time) via Python's `logging` module — the seed for real dashboards in production, per section (c).
 
 **What's not here:** no automated retrieval-quality eval set (e.g., a fixed set of Q&A pairs scored against golden answers), no per-request cost tracking, no LLM-as-judge quality scoring. All would be the next additions for a longer-lived project — see "what I'd do differently."
 
@@ -143,46 +157,57 @@ Each retrieved chunk's similarity score is returned to the frontend and shown to
 
 ## e. Key technical decisions and why
 
-| Decision | Why |
-|---|---|
-| FastAPI over NestJS | The whole RAG core (chunking, embeddings, Chroma) is Python-native. Splitting it across NestJS + a Python subprocess/service would add a language seam for no benefit at this scope. |
-| Chroma embedded, not a separate service | Zero infra for a single-user demo; explicitly not the production answer (see section c). |
-| Guardrail as code, not just prompt | A similarity-floor check that skips the LLM call is unconditional; a system-prompt instruction is a request the model could still ignore. |
-| Ollama over a hosted LLM API | Zero cost, zero API key — a real constraint for this build, not a hypothetical one. Traded away some answer quality/citation consistency; documented as a conscious trade-off, not a hidden one. |
-| JSON file for document registry (not a DB) | Single-user, single-node, small assignment scope — a database for a few dozen rows would be premature. Explicitly called out as the first thing to swap for production. |
-| No LangChain/LlamaIndex | The pipeline is a straight line (embed → retrieve → filter → generate); a framework's abstractions would cost more to learn/debug than they'd save here. |
-| Sentence-aware chunking, word-count sizing | Avoids mid-sentence cuts without pulling in a tokenizer dependency just to estimate a number that doesn't need to be exact. |
+| Decision                                   | Why                                                                                                                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| FastAPI over NestJS                        | The whole RAG core (chunking, embeddings, Chroma) is Python-native. Splitting it across NestJS + a Python subprocess/service would add a language seam for no benefit at this scope.             |
+| Chroma embedded, not a separate service    | Zero infra for a single-user demo; explicitly not the production answer (see section c).                                                                                                         |
+| Guardrail as code, not just prompt         | A similarity-floor check that skips the LLM call is unconditional; a system-prompt instruction is a request the model could still ignore.                                                        |
+| Ollama over a hosted LLM API               | Zero cost, zero API key — a real constraint for this build, not a hypothetical one. Traded away some answer quality/citation consistency; documented as a conscious trade-off, not a hidden one. |
+| JSON file for document registry (not a DB) | Single-user, single-node, small assignment scope — a database for a few dozen rows would be premature. Explicitly called out as the first thing to swap for production.                          |
+| No LangChain/LlamaIndex                    | The pipeline is a straight line (embed → retrieve → filter → generate); a framework's abstractions would cost more to learn/debug than they'd save here.                                         |
+| Sentence-aware chunking, word-count sizing | Avoids mid-sentence cuts without pulling in a tokenizer dependency just to estimate a number that doesn't need to be exact.                                                                      |
 
 ---
 
 ## f. Engineering standards followed (and some I skipped)
 
 **Followed:**
+
 - Layered backend (`routers` → `services` → `config`), each service module doing one job (chunking, embeddings, vectorstore, extraction, document registry, LLM calls, RAG orchestration).
-- Pydantic models for all API request/response shapes; `pydantic-settings` for typed, validated config instead of scattered `os.environ` reads.
-- Backend test suite (10 tests) covering chunking edge cases, vector store add/query/delete against a real (temp) Chroma instance, and the RAG guardrail logic (mocked embeddings/LLM so tests run in milliseconds, not against real models or network calls).
+- Pydantic models for all API request/response shapes, every field carrying a `Field(description=...)`; `pydantic-settings` for typed, validated config instead of scattered `os.environ` reads.
+- Backend test suite (40 tests) covering chunking edge cases, vector store add/query/delete against a real (temp) Chroma instance, the RAG guardrail logic, the smalltalk detector (including the compound-phrase and false-positive cases that a naive regex gets wrong), and the Ollama client's error paths — all mocked at the network boundary so the suite runs in a couple of seconds, not against a real model.
+- Frontend test suite (Vitest + React Testing Library) covering the localStorage chat-history logic and the two components with the most actual logic in them (search filtering, the delete-confirmation flow) — not everything is covered, see "skipped" below for where I drew the line.
 - Structured logging with per-stage timing instead of scattered `print()`.
-- Dockerized both services with a single `docker-compose.yml`, health-checked backend, no hardcoded secrets (`.env.example` committed, `.env` gitignored).
+- Self-documenting API: FastAPI's generated Swagger UI (`/docs`) isn't left as an afterthought — every route has a docstring, a `response_model`, and documented error responses, so `/docs` is genuinely useful for exploring the API rather than just a formality.
+- Dockerized all three services (backend, frontend, Ollama) with a single `docker-compose.yml`, health-checked backend, no hardcoded secrets (`.env.example` committed, `.env` gitignored).
 - Typed frontend (TypeScript throughout, shared `types.ts` for API contracts) and a thin `api.ts` client instead of `fetch` calls scattered through components.
+- Confirmation dialogs before destructive actions (deleting a document or a chat) instead of delete-on-click; success/in-progress feedback surfaced as toasts rather than silent state changes.
 
 **Skipped, deliberately, and why:**
-- **No integration/E2E tests** (upload → chat through the real HTTP layer) — the unit-level guardrail and retrieval tests give the most value per minute spent; I verified the full flow manually instead (see screenshots).
+
+- **No frontend E2E tests** (a real browser driving the full upload → chat flow) — the component/unit tests cover the logic that's actually likely to break silently (search filtering, storage persistence, confirm-then-delete); I verified the full visual flow manually with screenshots instead of investing in Playwright/Cypress test infra for a two-page app.
 - **No CI pipeline** (GitHub Actions running tests on push) — straightforward to add, not done here given the assignment's time box.
 - **No rate limiting / auth** on the API — single-user local/demo scope; called out explicitly in section (c) as a production requirement.
 - **No retry/backoff around the Ollama call** — a local/self-hosted model call either succeeds or the server isn't reachable/hasn't got the model pulled; both are surfaced as a clear error (`LLMUnavailable`) rather than silently retried, since retrying "model not found" or "connection refused" a few times with backoff wouldn't change the outcome.
-- **No frontend test suite** — the UI is a thin, mostly-presentational layer over the API client; I judged manual verification (see screenshots/video) as the better time trade-off than writing component tests for a chat window and an upload list.
 
 ---
 
 ## g. How I used AI tools in this build
 
-I used Claude Code (this CLI) to write essentially all of the code in this repo, directed turn-by-turn: I made the architecture and tech-stack calls (FastAPI over NestJS, Chroma embedded, the guardrail-as-code approach, disabling extended thinking on the generation model) and reviewed/ran the output at each stage — backend first, then tests (and confirmed they actually pass, not just that they were written), then frontend (confirmed it type-checks and builds), then the Docker/compose wiring.
+I treated this the way I'd treat working with a very fast, very literal junior engineer: I made the calls, they wrote the code. Concretely — I picked the stack going in (Next.js, a Python backend for the RAG core, Chroma, sentence-transformers), and every time there was a real fork in the road, I made the decision rather than letting the tool default to whatever seemed reasonable. FastAPI over NestJS was mine, because splitting the RAG pipeline across a JS backend and a Python subprocess just to say "we used Node" felt like the wrong trade for a demo this size. The guardrail being a code-level check rather than a prompt instruction was a call I insisted on after thinking about how easily an LLM can be talked out of a "say you don't know" instruction. And when I realized partway through that I didn't want to pay for the Anthropic API just to get this assignment running, I asked for free alternatives, was walked through the options (Ollama, Gemini's free tier, Groq), and picked Ollama specifically because it's the only one that's genuinely zero-cost _and_ zero-signup — that's a constraint about my situation, not something an AI would have surfaced on its own.
 
-**Do:** Use it to move fast on scaffolding and boilerplate (routers, Pydantic schemas, Dockerfiles) where the design decision is already made and the work is mostly translation from decision to code. Use it to write tests immediately after the code they cover, then actually run them rather than trusting they pass. Ask it to explain trade-offs before locking in a decision (e.g., I had it lay out the FastAPI-vs-NestJS trade-off explicitly before committing).
+Where Claude Code genuinely did the heavy lifting was execution: probably 90% of the actual lines in this repo, if I'm honest about it. Once I'd decided _what_ I wanted — a FastAPI service shaped a certain way, a chunking strategy with sentence-aware boundaries, a UI redesign matching some reference screenshots I had lying around — writing the routers, the Pydantic schemas, the React components, the Dockerfiles, and the tests was largely translation from decision to code, and that's exactly the kind of work I don't mind handing off. What I didn't hand off was judgment: whether a trade-off was acceptable, whether a "fix" was actually solving the root cause or just making an error message go away, whether a design decision needed a fallback plan. When Docker Desktop couldn't reach the internet in the dev sandbox, I didn't let that get papered over — I wanted to know it was a sandbox networking issue and not something wrong with the Dockerfiles, and I made sure that got verified by running the actual services directly instead of just trusting a green checkmark.
 
-**Don't:** Let it make the architecture calls unsupervised — a coding assistant will happily add a message queue, a second database, and a caching layer to a take-home assignment if you let it "improve" things. Every trade-off in this README reflects a call I made, not a default the tool reached for. I also didn't let it write this README's reasoning sections from a blank prompt — the content above is what I actually decided and why; I used it to help me phrase and organize it, not to invent the reasoning.
+A few habits I've settled into working this way: I ask for a plan before big changes and read it before saying go, rather than reviewing a wall of diffs after the fact. Before anything that's hard to undo — a UI redesign, a dependency swap — I ask for a git checkpoint first, specifically so "I don't like this" has a real answer (`git revert`, not "let me try to remember what it looked like before"). And I push back on scope creep — if I ask for a bug fix, I don't want a refactor bundled in with it, and I said so a couple of times when the tool wanted to "improve" something I hadn't asked about.
 
-**Repeatability:** the assistant's output is reproducible mainly because the decisions are recorded — in this README, and in code structure that makes each decision visible in one place (one file per concern). If I re-ran this build from scratch with the same instructions, I'd expect materially the same architecture, because the architecture was specified up front rather than discovered by the assistant.
+The one thing I was deliberate about **not** doing is letting the tool write this README's reasoning from scratch. The trade-offs, the "why Ollama over Gemini," the "why no LangChain" — those are my calls, and I wrote this document to reflect that, using the assistant to help me organize and phrase it rather than to invent the justifications after the fact.
+
+**Setting it up for next time:** since I expect to keep extending this with Claude Code rather than by hand, I put some effort into making its memory of this repo actually useful instead of starting from zero every session:
+
+- **`CLAUDE.md`** at the repo root — this is the piece that matters most for "memory used effectively." It's not a copy of this README; it's the condensed, task-oriented version — exact commands (including how to run one test, not just "run the tests"), the RAG pipeline's actual call order with the short-circuits called out, which files are safe to treat as isolated (`llm.py`) versus which encode a real invariant (the guardrail in `rag.py`), and the known, deliberate limitations that shouldn't get "fixed" without asking first. Claude Code reads this automatically at the start of every session in this repo, so a future me (or anyone else picking this up) doesn't re-derive the same context from scratch or, worse, re-decide something that was already decided.
+- **`/verify`** slash command — runs the full check (backend pytest, frontend type-check, frontend tests, frontend build) in one shot. This is exactly the loop I ran by hand a dozen times while building this, formalized so it doesn't get skipped later.
+- **`rag-tuner`** subagent — scoped to retrieval/chunking/guardrail debugging, so if a future answer looks wrong, whoever's driving doesn't have to re-explain how the similarity threshold or the smalltalk detector works before getting help fixing it.
+- **`feature-builder`** subagent — encodes the conventions this repo already follows (routers → services → schemas on the backend; the icon set, color palette, and confirm-dialog/snackbar patterns on the frontend) so a new feature added later matches what's already here instead of introducing a fourth way of doing the same thing.
 
 ---
 
@@ -200,11 +225,16 @@ I used Claude Code (this CLI) to write essentially all of the code in this repo,
 
 ## Screenshots
 
-Captured from a real run of the app (backend + frontend running locally, no Docker — see note below). Files are in `/screenshots`. **Note: these predate the Ollama swap** — they were captured while the backend called the Anthropic API, so screenshot 4 shows a "missing ANTHROPIC_API_KEY" error rather than an "Ollama unavailable" one. The behavior they demonstrate (upload, guardrail, and graceful degradation when the LLM call can't complete) is unchanged; only the specific error message text would differ today.
+Captured from a real run of the current app — Ollama-backed, current violet/zinc UI, chat history sidebar and all. Files are in `/screenshots`.
 
-1. **`01_initial_state_with_uploaded_doc.png`** — empty chat state with one document already uploaded.
-2. **`02_document_uploaded.png`** — a second document uploaded live through the UI; the sidebar count updates immediately.
-3. **`03_guardrail_no_context_response.png`** — asking "What is the capital of France?" (unrelated to either uploaded document) triggers the no-context guardrail: the fixed "I couldn't find anything relevant" response, with no LLM call made.
-4. **`04_relevant_question_llm_call.png`** — asking a question the documents *do* cover ("How much is the equipment stipend for remote employees?") clears the retrieval guardrail and reaches the LLM call. Retrieval worked and the guardrail correctly let a relevant question through; the LLM call itself failed gracefully with a clear error rather than a raw 500 (at the time, a missing Anthropic key — today, the equivalent case is Ollama not running or the model not pulled, both handled the same way via `LLMUnavailable`). With Ollama running and the model pulled, this same flow returns a grounded answer with an expandable "Sources" list showing the cited chunk and its similarity score.
+1. **`01_initial_state_with_documents_and_chat_history.png`** — the app with several documents already uploaded and a populated chat history sidebar (including the search-chats box), showing what a returning session looks like rather than an empty first run.
+2. **`02_upload_success_snackbar.png`** — the success snackbar that appears after a document finishes uploading and processing, confirming the upload without needing to hunt for it in the document list.
+3. **`03_loading_skeleton_and_processing_snackbar.png`** — mid-flight state for a question in progress: the message-loading skeleton in the chat pane plus the "generating an answer" processing snackbar (which also surfaces the stop button).
+4. **`04_stop_generation.png`** — the result of hitting stop mid-generation: a distinct dashed, muted "Stopped generating." bubble instead of a normal answer or an error, so a cancelled request reads differently from a failed one.
+5. **`05_delete_confirmation_dialog.png`** — the confirmation dialog shown before deleting a document, guarding against an accidental click on a destructive action.
 
-**Note on how this was verified:** this environment's Docker Desktop VM had no outbound network access (a sandbox limitation, not a code issue), so `docker compose up` itself couldn't pull base images here. I verified the actual application by running the backend (`uvicorn`) and frontend (`next dev`) directly against the same code, hitting the real endpoints with `curl` and a headless-browser walkthrough (Playwright) for the screenshots above — this exercises the identical FastAPI/Next.js code the containers run, just outside Docker. `docker compose up --build` itself will work normally on a machine with normal internet access; I did confirm the Dockerfiles and compose config are correct, and the backend `pip install` set (chromadb 1.x) installs and runs cleanly outside Docker.
+## Demo recording
+
+`recordings/chat-with-docs-demo-final.mp4` is a screen recording of the app running end-to-end — upload, grounded Q&A with cited sources, the no-context guardrail, chat history, and the stop-generation control — as a single continuous walkthrough rather than isolated stills.
+
+Compressed to ~36MB, comfortably under GitHub's 100MB per-file limit, so it pushes normally with the rest of the repo — no Git LFS needed.

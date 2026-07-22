@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
     ollama_timeout_seconds: float = 300.0
+    # Ollama's own default is "5m" — if two questions are more than 5 minutes
+    # apart, it unloads the model from RAM and the next request pays a silent
+    # cold-start cost (reloading a multi-GB model from disk) on top of actual
+    # generation time. Keeping it loaded for the length of a normal session
+    # avoids that without pinning it in memory forever.
+    ollama_keep_alive: str = "30m"
 
     embedding_model_name: str = "all-MiniLM-L6-v2"
 

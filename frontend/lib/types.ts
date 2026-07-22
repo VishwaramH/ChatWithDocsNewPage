@@ -30,6 +30,7 @@ export interface ChatMessage {
   grounded?: boolean;
   is_smalltalk?: boolean;
   error?: boolean;
+  stopped?: boolean;
   feedback?: Feedback;
 }
 

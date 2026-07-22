@@ -41,7 +41,9 @@ export default function MessageBubble({ message, onFeedback }: MessageBubbleProp
           ? "bg-gradient-to-br from-brand-500 to-brand-600 text-white"
           : message.error
             ? "border border-red-200 bg-red-50 text-red-700"
-            : "border border-zinc-200 bg-white text-zinc-800"
+            : message.stopped
+              ? "border border-dashed border-zinc-300 bg-zinc-50 italic text-zinc-500"
+              : "border border-zinc-200 bg-white text-zinc-800"
       }`}
     >
       <p className="whitespace-pre-wrap">{message.text}</p>
@@ -79,7 +81,7 @@ export default function MessageBubble({ message, onFeedback }: MessageBubbleProp
         <p className="mt-2 text-xs italic text-zinc-400">No matching content found.</p>
       )}
 
-      {!isUser && (
+      {!isUser && !message.stopped && (
         <div className="mt-3 flex items-center gap-0.5 border-t border-zinc-100 pt-2">
           <button
             onClick={() => onFeedback("like")}

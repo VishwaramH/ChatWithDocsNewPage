@@ -38,11 +38,12 @@ export async function deleteDocument(id: string): Promise<void> {
   }
 }
 
-export async function askQuestion(question: string): Promise<ChatResponse> {
+export async function askQuestion(question: string, signal?: AbortSignal): Promise<ChatResponse> {
   const res = await fetch(`${API_BASE_URL}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question }),
+    signal,
   });
   return handleResponse<ChatResponse>(res);
 }

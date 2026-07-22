@@ -1,9 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Chat } from "@/lib/types";
 import ConfirmDialog from "./ConfirmDialog";
+import Snackbar from "./Snackbar";
 import { PlusIcon, SearchIcon, TrashIcon } from "./icons";
+
+const SUCCESS_SNACKBAR_MS = 4000;
 
 interface ChatHistoryListProps {
   chats: Chat[];
@@ -34,13 +37,21 @@ export default function ChatHistoryList({
 }: ChatHistoryListProps) {
   const [search, setSearch] = useState("");
   const [pendingDelete, setPendingDelete] = useState<Chat | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const filteredChats = search.trim()
     ? chats.filter((c) => c.title.toLowerCase().includes(search.trim().toLowerCase()))
     : chats;
 
+  useEffect(() => {
+    if (!successMessage) return;
+    const timer = setTimeout(() => setSuccessMessage(null), SUCCESS_SNACKBAR_MS);
+    return () => clearTimeout(timer);
+  }, [successMessage]);
+
   function confirmDelete() {
     if (!pendingDelete) return;
     onDeleteChat(pendingDelete.id);
+    setSuccessMessage(`"${pendingDelete.title}" deleted successfully.`);
     setPendingDelete(null);
   }
 
@@ -122,6 +133,10 @@ export default function ChatHistoryList({
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}
       />
+
+      {successMessage && (
+        <Snackbar message={successMessage} variant="success" onDismiss={() => setSuccessMessage(null)} />
+      )}
     </div>
   );
 }

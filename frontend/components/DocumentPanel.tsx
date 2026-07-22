@@ -1,10 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocumentInfo } from "@/lib/types";
 import { deleteDocument, uploadDocument } from "@/lib/api";
 import ConfirmDialog from "./ConfirmDialog";
+import Snackbar from "./Snackbar";
 import { TrashIcon, UploadCloudIcon } from "./icons";
+
+const SUCCESS_SNACKBAR_MS = 4000;
 
 interface DocumentPanelProps {
   documents: DocumentInfo[];
@@ -15,17 +18,30 @@ export default function DocumentPanel({ documents, onDocumentsChange }: Document
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DocumentInfo | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!successMessage) return;
+    const timer = setTimeout(() => setSuccessMessage(null), SUCCESS_SNACKBAR_MS);
+    return () => clearTimeout(timer);
+  }, [successMessage]);
 
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     setError(null);
     setUploading(true);
     try {
-      for (const file of Array.from(files)) {
+      const fileList = Array.from(files);
+      for (const file of fileList) {
         await uploadDocument(file);
       }
       onDocumentsChange();
+      setSuccessMessage(
+        fileList.length === 1
+          ? `"${fileList[0].name}" uploaded successfully.`
+          : `${fileList.length} files uploaded successfully.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
@@ -39,6 +55,7 @@ export default function DocumentPanel({ documents, onDocumentsChange }: Document
     try {
       await deleteDocument(pendingDelete.id);
       onDocumentsChange();
+      setSuccessMessage(`"${pendingDelete.filename}" deleted successfully.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed");
     } finally {
@@ -117,6 +134,10 @@ export default function DocumentPanel({ documents, onDocumentsChange }: Document
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}
       />
+
+      {successMessage && (
+        <Snackbar message={successMessage} variant="success" onDismiss={() => setSuccessMessage(null)} />
+      )}
     </div>
   );
 }

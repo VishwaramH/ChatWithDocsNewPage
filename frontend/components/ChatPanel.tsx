@@ -7,7 +7,7 @@ import { createChat, getChat, saveChatMessages } from "@/lib/storage";
 import MessageBubble from "./MessageBubble";
 import LoadingSkeleton from "./LoadingSkeleton";
 import Snackbar from "./Snackbar";
-import { SendIcon, SparkleIcon } from "./icons";
+import { SendIcon, SparkleIcon, StopIcon } from "./icons";
 
 interface ChatPanelProps {
   hasDocuments: boolean;
@@ -30,6 +30,7 @@ export default function ChatPanel({
   const [showSnackbar, setShowSnackbar] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const syncedChatIdRef = useRef<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -74,8 +75,11 @@ export default function ChatPanel({
     }
     const requestChatId = chatId;
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
-      const response = await askQuestion(question);
+      const response = await askQuestion(question, controller.signal);
       persist(requestChatId, [
         ...messagesWithUser,
         {
@@ -88,19 +92,27 @@ export default function ChatPanel({
         },
       ]);
     } catch (err) {
+      const wasStopped = err instanceof DOMException && err.name === "AbortError";
       persist(requestChatId, [
         ...messagesWithUser,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          text: err instanceof Error ? err.message : "Something went wrong.",
-          error: true,
-        },
+        wasStopped
+          ? { id: crypto.randomUUID(), role: "assistant", text: "Stopped generating.", stopped: true }
+          : {
+              id: crypto.randomUUID(),
+              role: "assistant",
+              text: err instanceof Error ? err.message : "Something went wrong.",
+              error: true,
+            },
       ]);
     } finally {
       setLoading(false);
       setShowSnackbar(false);
+      abortControllerRef.current = null;
     }
+  }
+
+  function handleStop() {
+    abortControllerRef.current?.abort();
   }
 
   function handleFeedback(messageId: string, feedback: Feedback) {
@@ -123,7 +135,7 @@ export default function ChatPanel({
     <section className="flex h-full flex-1 flex-col bg-zinc-50">
       {showSnackbar && (
         <Snackbar
-          message="Generating an answer — local models can take a little while. Feel free to keep browsing."
+          message="Generating an answer — local models can take a little while. Hit the stop button below if you'd rather not wait."
           onDismiss={() => setShowSnackbar(false)}
         />
       )}
@@ -168,12 +180,14 @@ export default function ChatPanel({
             className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-zinc-800 outline-none placeholder:text-zinc-400 disabled:text-zinc-400"
           />
           <button
-            onClick={handleSend}
-            disabled={!hasDocuments || loading || !input.trim()}
-            aria-label="Send message"
-            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-brand-500 text-white shadow-sm transition-all hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none"
+            onClick={loading ? handleStop : handleSend}
+            disabled={!hasDocuments || (!loading && !input.trim())}
+            aria-label={loading ? "Stop generating" : "Send message"}
+            className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl text-white shadow-sm transition-all disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none ${
+              loading ? "bg-zinc-700 hover:bg-zinc-800" : "bg-brand-500 hover:bg-brand-600"
+            }`}
           >
-            <SendIcon />
+            {loading ? <StopIcon /> : <SendIcon />}
           </button>
         </div>
       </div>
