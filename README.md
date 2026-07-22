@@ -58,26 +58,34 @@ npm test
 
 **API docs:** FastAPI generates interactive Swagger UI at `/docs` (and a ReDoc view at `/redoc`) straight from the route definitions — every endpoint has a description, every response field is documented, and you can call `/documents` and `/chat` directly from the browser without curl. Worth opening once just to see the shape of the API before reading the code.
 
+![Swagger UI overview — how answers are grounded, documents endpoints](./screenshots/08_swagger_api_docs_overview.png)
+*The auto-generated Swagger UI at `/docs`: the grounding logic (embed → similarity floor → guardrail → LLM) and the smalltalk short-circuit spelled out above the endpoint list, plus the `documents` group (list/upload/delete).*
+
+![Swagger UI — chat, health, and schemas](./screenshots/09_swagger_api_docs_schemas.png)
+*The `chat` and `health` endpoint groups, plus the request/response schemas (`ChatRequest`, `ChatResponse`, `SourceChunk`, etc.) that back every documented field.*
+
 ---
 
 ## b. Architecture overview
 
 ```
-┌─────────────────────┐      HTTP/JSON       ┌──────────────────────────┐
-│  Next.js + TS (UI)  │  ───────────────────▶│   FastAPI backend        │
-│  - Upload docs       │                       │  - POST /documents       │
-│  - Chat interface    │◀───────────────────  │  - GET  /documents        │
-│  - Sources/citations │      answer+sources   │  - DELETE /documents/:id │
-└─────────────────────┘                       │  - POST /chat            │
-                                               │  - GET  /health          │
-                                               └───────────┬──────────────┘
-                                                           │
-                         ┌─────────────────────────────────┼───────────────────────┐
-                         ▼                                  ▼                       ▼
-                 sentence-transformers              Chroma (embedded,        Ollama
-                 all-MiniLM-L6-v2                    persisted to disk)       (local LLM,
-                 (local embeddings)                 (vector store)            no API key)
+┌───────────────────────┐        HTTP/JSON        ┌───────────────────────────┐
+│   Next.js + TS (UI)   │ ───────────────────────▶ │     FastAPI backend       │
+│   - Upload docs       │                          │   - POST /documents       │
+│   - Chat interface    │ ◀─────────────────────── │   - GET  /documents       │
+│   - Sources/citations │       answer+sources     │   - DELETE /documents/:id │
+└───────────────────────┘                          │   - POST /chat            │
+                                                    │   - GET  /health          │
+                                                    └─────────────┬─────────────┘
+                                                                  │
+                             ┌────────────────────────────────────┼────────────────────────────────────┐
+                             ▼                                    ▼                                     ▼
+                 sentence-transformers                  Chroma (embedded,                            Ollama
+                 all-MiniLM-L6-v2                       persisted to disk)                        (local LLM,
+                 (local embeddings)                     (vector store)                            no API key)
 ```
+
+![Architecture diagram](./screenshots/ChatWithDocsArchitecture.png)
 
 **Request flow (upload):** file → extract text (`pypdf` for PDF, plain read for txt/md) → sentence-aware chunking → embed each chunk (MiniLM, local) → store `{id, text, embedding, metadata}` in Chroma → record in a small JSON document registry.
 
@@ -227,11 +235,33 @@ The one thing I was deliberate about **not** doing is letting the tool write thi
 
 Captured from a real run of the current app — Ollama-backed, current violet/zinc UI, chat history sidebar and all. Files are in `/screenshots`.
 
-1. **`01_initial_state_with_documents_and_chat_history.png`** — the app with several documents already uploaded and a populated chat history sidebar (including the search-chats box), showing what a returning session looks like rather than an empty first run.
-2. **`02_upload_success_snackbar.png`** — the success snackbar that appears after a document finishes uploading and processing, confirming the upload without needing to hunt for it in the document list.
-3. **`03_loading_skeleton_and_processing_snackbar.png`** — mid-flight state for a question in progress: the message-loading skeleton in the chat pane plus the "generating an answer" processing snackbar (which also surfaces the stop button).
-4. **`04_stop_generation.png`** — the result of hitting stop mid-generation: a distinct dashed, muted "Stopped generating." bubble instead of a normal answer or an error, so a cancelled request reads differently from a failed one.
-5. **`05_delete_confirmation_dialog.png`** — the confirmation dialog shown before deleting a document, guarding against an accidental click on a destructive action.
+**1. Returning session — documents + chat history**
+![Initial state with documents and chat history](./screenshots/01_initial_state_with_documents_and_chat_history.png)
+The app with several documents already uploaded and a populated chat history sidebar (including the search-chats box), showing what a returning session looks like rather than an empty first run.
+
+**2. Upload success**
+![Upload success snackbar](./screenshots/02_upload_success_snackbar.png)
+The success snackbar that appears after a document finishes uploading and processing, confirming the upload without needing to hunt for it in the document list.
+
+**3. Answer in progress**
+![Loading skeleton and processing snackbar](./screenshots/03_loading_skeleton_and_processing_snackbar.png)
+Mid-flight state for a question in progress: the message-loading skeleton in the chat pane plus the "generating an answer" processing snackbar (which also surfaces the stop button).
+
+**4. Stopped generation**
+![Stop generation](./screenshots/04_stop_generation.png)
+The result of hitting stop mid-generation: a distinct dashed, muted "Stopped generating." bubble instead of a normal answer or an error, so a cancelled request reads differently from a failed one.
+
+**5. Delete confirmation**
+![Delete confirmation dialog](./screenshots/05_delete_confirmation_dialog.png)
+The confirmation dialog shown before deleting a document, guarding against an accidental click on a destructive action.
+
+**6. Grounded answer to a question**
+![Question with grounded response](./screenshots/06_question_with_grounded_response.png)
+Asking "Tell me about the basic react concepts" against the uploaded `react-guide.md`: the answer is grounded in the document's content (trigger/render/commit phases, the virtual DOM) with an inline source citation rather than a generic, ungrounded explanation.
+
+**7. Expanded sources with similarity scores**
+![Expanded sources with similarity scores](./screenshots/07_expanded_sources_with_similarity.png)
+The same answer with "Sources" expanded, showing the retrieved chunks from `react-guide.md` alongside their similarity scores (55%, 50%, 48%, 46%) — the actual evidence the answer was grounded in, not just a claim of groundedness.
 
 ## Demo recording
 
