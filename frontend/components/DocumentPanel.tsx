@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { DocumentInfo } from "@/lib/types";
 import { deleteDocument, uploadDocument } from "@/lib/api";
 import ConfirmDialog from "./ConfirmDialog";
+import { TrashIcon, UploadCloudIcon } from "./icons";
 
 interface DocumentPanelProps {
   documents: DocumentInfo[];
@@ -46,18 +47,19 @@ export default function DocumentPanel({ documents, onDocumentsChange }: Document
   }
 
   return (
-    <div className="flex flex-shrink-0 flex-col border-b border-slate-200/80">
+    <div className="flex flex-shrink-0 flex-col border-b border-zinc-100">
       <div className="p-4 pb-3">
         <label
           htmlFor="file-upload"
-          className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-5 text-center text-sm transition-colors ${
+          className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-6 text-center text-sm transition-all ${
             uploading
               ? "border-brand-300 bg-brand-50 text-brand-600"
-              : "border-slate-200 text-slate-500 hover:border-brand-400 hover:bg-brand-50/40 hover:text-brand-600"
+              : "border-zinc-200 text-zinc-500 hover:border-brand-400 hover:bg-brand-50/50 hover:text-brand-600"
           }`}
         >
-          <span className="font-medium">{uploading ? "Uploading…" : "Click to upload"}</span>
-          <span className="text-xs text-slate-400">PDF, TXT, or MD</span>
+          <UploadCloudIcon className={uploading ? "animate-pulse text-brand-500" : "text-zinc-400"} />
+          <span className="font-semibold">{uploading ? "Uploading…" : "Click to upload"}</span>
+          <span className="text-xs text-zinc-400">PDF, TXT, or MD</span>
           <input
             id="file-upload"
             ref={fileInputRef}
@@ -73,30 +75,30 @@ export default function DocumentPanel({ documents, onDocumentsChange }: Document
       </div>
 
       <div className="max-h-56 overflow-y-auto px-4 pb-4">
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <h2 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
           Documents ({documents.length})
         </h2>
         {documents.length === 0 ? (
-          <p className="text-sm text-slate-400">No documents yet. Upload one to get started.</p>
+          <p className="text-sm text-zinc-400">No documents yet. Upload one to get started.</p>
         ) : (
           <ul className="space-y-1.5">
             {documents.map((doc) => (
               <li
                 key={doc.id}
-                className="group flex items-start justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 transition-colors hover:bg-slate-100"
+                className="group flex items-start justify-between gap-2 rounded-xl bg-zinc-50 px-3 py-2.5 transition-colors hover:bg-zinc-100"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-slate-800" title={doc.filename}>
+                  <p className="truncate text-sm font-medium text-zinc-800" title={doc.filename}>
                     {doc.filename}
                   </p>
-                  <p className="text-xs text-slate-400">{doc.num_chunks} chunks</p>
+                  <p className="text-xs text-zinc-400">{doc.num_chunks} chunks</p>
                 </div>
                 <button
                   onClick={() => setPendingDelete(doc)}
                   aria-label={`Delete ${doc.filename}`}
-                  className="rounded p-1 text-slate-300 opacity-0 transition-opacity hover:bg-red-50 hover:text-red-500 group-hover:opacity-100"
+                  className="rounded-lg p-1.5 text-zinc-300 opacity-0 transition-all hover:bg-red-50 hover:text-red-500 group-hover:opacity-100"
                 >
-                  &times;
+                  <TrashIcon />
                 </button>
               </li>
             ))}

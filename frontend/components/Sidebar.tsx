@@ -1,6 +1,7 @@
 "use client";
 
 import type { Chat, DocumentInfo } from "@/lib/types";
+import { SparkleIcon } from "./icons";
 import DocumentPanel from "./DocumentPanel";
 import ChatHistoryList from "./ChatHistoryList";
 
@@ -24,15 +25,15 @@ export default function Sidebar({
   onDeleteChat,
 }: SidebarProps) {
   return (
-    <aside className="flex h-full w-80 flex-shrink-0 flex-col border-r border-slate-200 bg-white">
-      <div className="border-b border-slate-200/80 px-5 py-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 text-sm font-bold text-white">
-            C
+    <aside className="flex h-full w-80 flex-shrink-0 flex-col border-r border-zinc-200 bg-white">
+      <div className="border-b border-zinc-100 px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-soft">
+            <SparkleIcon className="h-4 w-4" />
           </div>
-          <h1 className="text-lg font-semibold text-slate-900">Chat With Your Docs</h1>
+          <h1 className="text-[15px] font-bold tracking-tight text-zinc-900">Chat With Your Docs</h1>
         </div>
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-2 text-xs leading-relaxed text-zinc-500">
           Upload documents and ask questions grounded in their content.
         </p>
       </div>

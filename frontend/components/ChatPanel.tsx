@@ -7,6 +7,7 @@ import { createChat, getChat, saveChatMessages } from "@/lib/storage";
 import MessageBubble from "./MessageBubble";
 import LoadingSkeleton from "./LoadingSkeleton";
 import Snackbar from "./Snackbar";
+import { SendIcon, SparkleIcon } from "./icons";
 
 interface ChatPanelProps {
   hasDocuments: boolean;
@@ -119,7 +120,7 @@ export default function ChatPanel({
   }
 
   return (
-    <section className="flex h-full flex-1 flex-col bg-slate-50">
+    <section className="flex h-full flex-1 flex-col bg-zinc-50">
       {showSnackbar && (
         <Snackbar
           message="Generating an answer — local models can take a little while. Feel free to keep browsing."
@@ -127,25 +128,25 @@ export default function ChatPanel({
         />
       )}
 
-      <div className="flex items-center border-b border-slate-200 bg-white px-6 py-3">
-        <h2 className="truncate text-sm font-semibold text-slate-700">{chatTitle}</h2>
+      <div className="flex items-center border-b border-zinc-200 bg-white/80 px-6 py-3.5 backdrop-blur-sm">
+        <h2 className="truncate text-[13px] font-semibold text-zinc-700">{chatTitle}</h2>
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 py-6">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center text-slate-400">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-2xl">
-              💬
+          <div className="flex h-full flex-col items-center justify-center text-center text-zinc-400">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-100 to-brand-50 text-brand-500 shadow-soft">
+              <SparkleIcon className="h-6 w-6" />
             </div>
-            <p className="text-lg font-medium text-slate-500">
+            <p className="text-lg font-semibold text-zinc-600">
               {hasDocuments ? "Ask a question about your documents" : "Upload a document to begin"}
             </p>
-            <p className="mt-1 max-w-sm text-sm">
+            <p className="mt-1.5 max-w-sm text-sm text-zinc-400">
               Answers are generated only from what your documents actually say, with sources cited.
             </p>
           </div>
         ) : (
-          <div className="mx-auto max-w-3xl space-y-4">
+          <div className="mx-auto max-w-3xl space-y-5">
             {messages.map((m) => (
               <MessageBubble key={m.id} message={m} onFeedback={(f) => handleFeedback(m.id, f)} />
             ))}
@@ -155,8 +156,8 @@ export default function ChatPanel({
         )}
       </div>
 
-      <div className="border-t border-slate-200 bg-white px-6 py-4">
-        <div className="mx-auto flex max-w-3xl items-end gap-3">
+      <div className="border-t border-zinc-200 bg-white px-6 py-4">
+        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-soft transition-shadow focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -164,14 +165,15 @@ export default function ChatPanel({
             placeholder={hasDocuments ? "Ask a question…" : "Upload a document first…"}
             disabled={!hasDocuments || loading}
             rows={1}
-            className="max-h-40 flex-1 resize-none rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition-shadow focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-slate-400"
+            className="max-h-40 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-zinc-800 outline-none placeholder:text-zinc-400 disabled:text-zinc-400"
           />
           <button
             onClick={handleSend}
             disabled={!hasDocuments || loading || !input.trim()}
-            className="rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
+            aria-label="Send message"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-brand-500 text-white shadow-sm transition-all hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none"
           >
-            Send
+            <SendIcon />
           </button>
         </div>
       </div>

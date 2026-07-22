@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Chat } from "@/lib/types";
 import ConfirmDialog from "./ConfirmDialog";
+import { PlusIcon, SearchIcon, TrashIcon } from "./icons";
 
 interface ChatHistoryListProps {
   chats: Chat[];
@@ -45,45 +46,36 @@ export default function ChatHistoryList({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden px-4 py-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+      <div className="mb-2.5 flex items-center justify-between">
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
           Chats ({chats.length})
         </h2>
         <button
           onClick={onNewChat}
-          className="rounded-md px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50"
+          className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50"
         >
-          + New
+          <PlusIcon /> New
         </button>
       </div>
 
       {chats.length > 0 && (
-        <div className="relative mb-2">
-          <svg
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
+        <div className="relative mb-2.5">
+          <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search chats…"
-            className="w-full rounded-md border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2 text-xs text-slate-700 outline-none focus:border-brand-400 focus:bg-white focus:ring-1 focus:ring-brand-100"
+            className="w-full rounded-lg border border-zinc-200 bg-zinc-50 py-1.5 pl-8 pr-2 text-xs text-zinc-700 outline-none transition-colors focus:border-brand-400 focus:bg-white focus:ring-1 focus:ring-brand-100"
           />
         </div>
       )}
 
       {chats.length === 0 ? (
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-zinc-400">
           Your conversations will appear here so you can come back to them later.
         </p>
       ) : filteredChats.length === 0 ? (
-        <p className="text-sm text-slate-400">No chats match &quot;{search}&quot;.</p>
+        <p className="text-sm text-zinc-400">No chats match &quot;{search}&quot;.</p>
       ) : (
         <ul className="flex-1 space-y-1 overflow-y-auto">
           {filteredChats.map((chat) => {
@@ -91,8 +83,8 @@ export default function ChatHistoryList({
             return (
               <li key={chat.id}>
                 <div
-                  className={`group flex items-center gap-1 rounded-md px-2 py-2 text-sm transition-colors ${
-                    isActive ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"
+                  className={`group flex items-center gap-1 rounded-xl px-2.5 py-2 text-sm transition-colors ${
+                    isActive ? "bg-brand-50 text-brand-700" : "text-zinc-600 hover:bg-zinc-50"
                   }`}
                 >
                   <button
@@ -101,16 +93,16 @@ export default function ChatHistoryList({
                     title={chat.title}
                   >
                     <span className="block truncate font-medium">{chat.title}</span>
-                    <span className="block text-xs text-slate-400">
+                    <span className="block text-xs text-zinc-400">
                       {relativeTime(chat.updatedAt)}
                     </span>
                   </button>
                   <button
                     onClick={() => setPendingDelete(chat)}
                     aria-label={`Delete chat: ${chat.title}`}
-                    className="rounded p-1 text-slate-300 opacity-0 transition-opacity hover:bg-red-50 hover:text-red-500 group-hover:opacity-100"
+                    className="rounded-lg p-1.5 text-zinc-300 opacity-0 transition-all hover:bg-red-50 hover:text-red-500 group-hover:opacity-100"
                   >
-                    &times;
+                    <TrashIcon />
                   </button>
                 </div>
               </li>
